@@ -91,7 +91,7 @@ textarea,input{width:100%;padding:14px;border:1px solid var(--line);border-radiu
     <div class="card stat"><div><small>Lessons completed</small><br><strong>12</strong></div><span>✓</span></div>
     <div class="card stat"><div><small>Quiz average</small><br><strong>86%</strong></div><span>★</span></div>
   </div>
-  <div class="section-title"><h3>Continue your learning</h3><button class="secondary" onclick="showView('learn')">View all</button></div>
+  <p style="font-size:11px;color:var(--muted);margin:-8px 2px 20px">Illustrative prototype figures — not connected to a personal account or analytics.</p>\n  <div class="section-title"><h3>Continue your learning</h3><button class="secondary" onclick="showView('learn')">View all</button></div>
   <div class="lesson-grid">
     <div class="card lesson"><span class="tag">12 MIN</span><h4>How Memory Works</h4><p>Learn three simple ways to remember information for longer.</p><div class="progress"><span style="width:55%"></span></div><div class="lesson-footer"><span>55% complete</span><button class="secondary" onclick="openLesson()">Resume</button></div></div>
     <div class="card lesson"><span class="tag">8 MIN</span><h4>Study Smarter</h4><p>Turn passive reading into active learning with retrieval practice.</p><div class="progress"><span style="width:20%"></span></div><div class="lesson-footer"><span>20% complete</span><button class="secondary" onclick="openLesson()">Start</button></div></div>
@@ -175,32 +175,110 @@ textarea,input{width:100%;padding:14px;border:1px solid var(--line);border-radiu
 
 <script>
 const titles={home:['Good morning 👋','Ready for a focused learning session?'],learn:['Learn','Short lessons designed for attention.'],quiz:['Quick quiz','Check what you understood.'],apply:['Apply','Turn learning into action.'],discuss:['Discuss','Learn from other students.'],progress:['Your progress','Small steps add up.']};
-let timerInterval, seconds=1500;
-document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
+const STORAGE_KEYS={reflection:'focuslearn.reflection',posts:'focuslearn.posts'};
+let timerInterval=null, seconds=1500;
+const timerButton=()=>document.querySelector('.focus-inner .primary');
 function showView(id){
+ const target=document.getElementById(id);
+ if(!target||!titles[id])return;
  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
- document.getElementById(id).classList.add('active');
+ target.classList.add('active');
  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===id));
  document.getElementById('pageTitle').textContent=titles[id][0];
  document.getElementById('pageSub').textContent=titles[id][1];
  window.scrollTo({top:0,behavior:'smooth'});
 }
+document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
 function openLesson(){showView('learn')}
 function answer(el,correct){
- document.querySelectorAll('.option').forEach(x=>x.classList.remove('selected'));el.classList.add('selected');
- const f=document.getElementById('feedback');f.className='feedback show '+(correct?'correct':'wrong');f.textContent=correct?'✓ Correct! Retrieval practice strengthens learning.':'Not quite. Try recalling the idea before looking at the answer.';
+ document.querySelectorAll('.option').forEach(x=>{x.classList.remove('selected');x.setAttribute('aria-pressed','false')});
+ el.classList.add('selected');el.setAttribute('aria-pressed','true');
+ const f=document.getElementById('feedback');
+ f.className='feedback show '+(correct?'correct':'wrong');
+ f.textContent=correct?'✓ Correct! Retrieval practice strengthens learning.':'Not quite. Try recalling the idea before looking at the answer.';
 }
-function saveTask(){document.getElementById('saved').textContent='✓ Saved to your learning journal';toast('Your reflection was saved.')}
+function safeStorageGet(key){
+ try{return localStorage.getItem(key)}catch(error){return null}
+}
+function safeStorageSet(key,value){
+ try{localStorage.setItem(key,value);return true}catch(error){return false}
+}
+function saveTask(){
+ const input=document.getElementById('task');
+ const value=input.value.trim();
+ const status=document.getElementById('saved');
+ if(!value){status.textContent='Write a reflection before saving.';return}
+ if(safeStorageSet(STORAGE_KEYS.reflection,value)){
+   status.textContent='✓ Reflection saved on this device';
+   toast('Your reflection was saved on this device.');
+ }else{
+   status.textContent='Could not save in this browser. You can copy your reflection before leaving.';
+ }
+}
+function loadTask(){
+ const saved=safeStorageGet(STORAGE_KEYS.reflection);
+ if(saved!==null){
+   document.getElementById('task').value=saved;
+   document.getElementById('saved').textContent='✓ Your saved reflection is loaded';
+ }
+}
+function existingPosts(){
+ return Array.from(document.querySelectorAll('#posts .post')).map(post=>({
+   name:post.querySelector('b')?.textContent||'Student',
+   text:post.querySelector('p')?.textContent||''
+ }));
+}
+function renderPosts(posts){
+ const container=document.getElementById('posts');
+ container.replaceChildren();
+ posts.forEach(item=>{
+   const row=document.createElement('div');row.className='post';
+   const avatar=document.createElement('div');avatar.className='mini-avatar';avatar.textContent=item.name==='You'?'Y':item.name.charAt(0).toUpperCase();
+   const body=document.createElement('div');const name=document.createElement('b');name.textContent=item.name;
+   const text=document.createElement('p');text.textContent=item.text;
+   body.append(name,text);row.append(avatar,body);container.append(row);
+ });
+}
+function loadPosts(){
+ const saved=safeStorageGet(STORAGE_KEYS.posts);
+ if(saved===null)return;
+ try{const posts=JSON.parse(saved);if(Array.isArray(posts))renderPosts(posts)}catch(error){/* Keep the sample posts if stored data is invalid. */}
+}
 function addPost(){
- const input=document.getElementById('postText');if(!input.value.trim())return;
- const div=document.createElement('div');div.className='post';div.innerHTML='<div class="mini-avatar">Y</div><div><b>You</b><p></p></div>';div.querySelector('p').textContent=input.value;document.getElementById('posts').prepend(div);input.value='';toast('Your post was added.')}
+ const input=document.getElementById('postText'),value=input.value.trim();
+ if(!value)return;
+ const saved=safeStorageGet(STORAGE_KEYS.posts);
+ let posts;
+ try{posts=saved===null?existingPosts():JSON.parse(saved);if(!Array.isArray(posts))posts=existingPosts()}catch(error){posts=existingPosts()}
+ posts.unshift({name:'You',text:value});
+ if(!safeStorageSet(STORAGE_KEYS.posts,JSON.stringify(posts))){toast('Could not save this post in your browser.');return}
+ renderPosts(posts);input.value='';toast('Your post was saved on this device.');
+}
 function openFocus(){document.getElementById('focusMode').classList.add('show');updateTimer()}
-function closeFocus(){document.getElementById('focusMode').classList.remove('show');clearInterval(timerInterval);timerInterval=null}
-function startTimer(){if(timerInterval)return;timerInterval=setInterval(()=>{seconds--;updateTimer();if(seconds<=0){clearInterval(timerInterval);timerInterval=null;toast('Focus session complete! 🎉')}},1000)}
-function pauseTimer(){clearInterval(timerInterval);timerInterval=null}
+function closeFocus(){pauseTimer();document.getElementById('focusMode').classList.remove('show')}
+function startTimer(){
+ if(timerInterval)return;
+ if(seconds<=0)seconds=1500;
+ timerInterval=setInterval(()=>{
+   seconds--;updateTimer();
+   if(seconds<=0){pauseTimer();toast('Focus session complete! 🎉')}
+ },1000);
+ updateTimer();
+}
+function pauseTimer(){if(timerInterval){clearInterval(timerInterval);timerInterval=null}updateTimer()}
 function toggleTimer(){if(timerInterval){pauseTimer()}else{startTimer()}}
-function updateTimer(){document.getElementById('timer').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}
-function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
+function updateTimer(){
+ document.getElementById('timer').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+ const button=timerButton();
+ if(button)button.textContent=seconds<=0?'Start again':timerInterval?'Pause session':'Start session';
+}
+function toast(msg){
+ const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+ setTimeout(()=>t.classList.remove('show'),2500);
+}
+loadTask();
+loadPosts();
+updateTimer();
 </script>
 </body>
 </html>
